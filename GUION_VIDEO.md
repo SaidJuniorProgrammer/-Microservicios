@@ -6,7 +6,7 @@
 * **Integrantes del Equipo:**
   * **Said Pinto**
   * **Oscar Gonabay**
-  * **Jean Stalin**
+  * **Jaen Estalin**
 * **Duración Total Estimada:** 4 minutos y 30 segundos.
 
 ---
@@ -16,10 +16,10 @@
 | Minuto | Sección | Integrante Responsable | Enfoque de Pantalla / Demostración |
 | :--- | :--- | :--- | :--- |
 | **0:00 - 0:45** | 1. Introducción y Arquitectura General | **Said Pinto** | Diagrama de Arquitectura y `docker compose ps` |
-| **0:45 - 1:30** | 2. Descubrimiento y Balanceo HTTP | **Jean Stalin** | Panel de Eureka y Script de 100 peticiones (`p02`) |
+| **0:45 - 1:30** | 2. Descubrimiento y Balanceo HTTP | **Jaen Estalin** | Panel de Eureka y Script de 100 peticiones (`p02`) |
 | **1:30 - 2:30** | 3. Comunicación Inter-servicio y Persistencia | **Oscar Gonabay** | Petición de compra (Feign) y logs de enrutamiento DB (`p04`, `p05`) |
 | **2:30 - 3:45** | 4. Simulación Experimental de Fallos | **Said Pinto** | Detención de instancia (`p03`) y detención de réplica PostgreSQL (`p06`) |
-| **3:45 - 4:30** | 5. Recuperación y Conclusiones Técnicas | **Oscar Gonabay & Jean Stalin** | Reincorporación de réplica (`p08`) y cierre técnico |
+| **3:45 - 4:30** | 5. Recuperación y Conclusiones Técnicas | **Oscar Gonabay & Jaen Estalin** | Reincorporación de réplica (`p08`) y cierre técnico |
 
 ---
 
@@ -28,7 +28,7 @@
 #### Minuto 0:00 - 0:45 | Introducción y Arquitectura (Said Pinto)
 * **Pantalla:** Mostrar el diagrama de arquitectura en pantalla completa o el archivo `README.md`, y luego cambiar a la terminal con `docker compose ps`.
 * **Voz de Said Pinto:**
-  > *"Saludos cordiales, profesor y compañeros. Somos el equipo conformado por Oscar Gonabay, Jean Stalin y Said Pinto. A continuación presentamos la validación experimental de nuestra arquitectura de microservicios distribuidos.*
+  > *"Saludos cordiales, profesor y compañeros. Somos el equipo conformado por Oscar Gonabay, Jaen Estalin y Said Pinto. A continuación presentamos la validación experimental de nuestra arquitectura de microservicios distribuidos.*
   > 
   > *Como observan en el diagrama, el sistema cuenta con un API Gateway en el puerto 8080 que centraliza todas las peticiones, un servidor Eureka para el registro dinámico en el puerto 8761, dos microservicios de negocio: Servicio de Productos y Servicio de Pedidos —este último con dos instancias concurrentes para balanceo y alta disponibilidad— y un clúster de base de datos PostgreSQL 16 con un nodo Primario para escrituras y dos Réplicas de lectura bajo replicación física WAL.*
   > 
@@ -36,9 +36,9 @@
 
 ---
 
-#### Minuto 0:45 - 1:30 | Descubrimiento Dinámico y Balanceo HTTP (Jean Stalin)
+#### Minuto 0:45 - 1:30 | Descubrimiento Dinámico y Balanceo HTTP (Jaen Estalin)
 * **Pantalla:** Mostrar el navegador web en `http://localhost:8761` (Eureka Dashboard) y luego abrir PowerShell para ejecutar `.\scripts\p02_balanceo_http.ps1`.
-* **Voz de Jean Stalin:**
+* **Voz de Jaen Estalin:**
   > *"Gracias, Said. Aquí en el panel de Eureka Server podemos comprobar que las aplicaciones se registran dinámicamente mediante latidos periódicos. Vemos `API-GATEWAY`, `SERVICIO-PRODUCTOS` y las dos instancias simultáneas de `SERVICIO-PEDIDOS`, identificadas como `instancia-1` e `instancia-2`.*
   > 
   > *Ahora pasamos a la terminal para ejecutar la prueba obligatoria P02: enviaremos 100 solicitudes consecutivas al Gateway dirigidas al servicio de pedidos.*
@@ -75,11 +75,11 @@
 
 ---
 
-#### Minuto 3:45 - 4:30 | Recuperación y Conclusiones Técnicas (Oscar Gonabay y Jean Stalin)
+#### Minuto 3:45 - 4:30 | Recuperación y Conclusiones Técnicas (Oscar Gonabay y Jaen Estalin)
 * **Pantalla:** Ejecutar `.\scripts\p08_recuperacion_replica.ps1`, mostrando cómo la réplica reiniciada vuelve al balanceo.
 * **Voz de Oscar Gonabay:**
   > *"Para concluir la demostración, reiniciamos la Réplica 1 mediante `docker start`. El proceso de replicación de PostgreSQL se reconecta al Primario para ponerse al día con el registro WAL, y el pool de conexiones de Spring Boot reincorpora la réplica al balanceo activo de lecturas de manera totalmente automática."*
-* **Voz de Jean Stalin:**
+* **Voz de Jaen Estalin:**
   > *"Como conclusiones técnicas:*
   > *1. Logramos aislar responsabilidades: Eureka solo maneja la capa web, mientras que el balanceo de base de datos se resuelve a nivel de persistencia en la aplicación.*
   > *2. Comprobamos que una arquitectura distribuida tolerante a fallos requiere mecanismos tanto en la capa de red y gateway como en la capa transaccional de datos.*

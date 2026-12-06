@@ -84,6 +84,7 @@ services:
       - "8080:8080"
     environment:
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka-server:8761/eureka/
+      - PAGOS_URL=http://servicio-pagos:8000
     depends_on:
       eureka-server:
         condition: service_healthy
@@ -115,7 +116,8 @@ services:
   # ==========================================
   servicio-pedidos-1:
     build:
-      context: ./servicio-pedidos
+      context: .
+      dockerfile: servicio-pedidos/Dockerfile
     container_name: servicio-pedidos-1
     environment:
       SERVER_PORT: 8081
@@ -126,6 +128,14 @@ services:
       DB_PRIMARY_URL: jdbc:postgresql://postgres-primary:5432/pedidos_db
       DB_REPLICA1_URL: jdbc:postgresql://postgres-replica-1:5432/pedidos_db
       DB_REPLICA2_URL: jdbc:postgresql://postgres-replica-2:5432/pedidos_db
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-ecommerce}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-ecommerce_pass}
+      PAGOS_URL: http://servicio-pagos:8000
+      LOGISTICA_GRPC_HOST: servicio-logistica
+      LOGISTICA_GRPC_PORT: 50051
+      LOGISTICA_GRPC_DEADLINE_MS: 2000
     depends_on:
       postgres-primary:
         condition: service_healthy
@@ -135,6 +145,8 @@ services:
         condition: service_started
       eureka-server:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
     networks:
       - microservicios-net
 
@@ -143,7 +155,8 @@ services:
   # ==========================================
   servicio-pedidos-2:
     build:
-      context: ./servicio-pedidos
+      context: .
+      dockerfile: servicio-pedidos/Dockerfile
     container_name: servicio-pedidos-2
     environment:
       SERVER_PORT: 8081
@@ -154,6 +167,14 @@ services:
       DB_PRIMARY_URL: jdbc:postgresql://postgres-primary:5432/pedidos_db
       DB_REPLICA1_URL: jdbc:postgresql://postgres-replica-1:5432/pedidos_db
       DB_REPLICA2_URL: jdbc:postgresql://postgres-replica-2:5432/pedidos_db
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-ecommerce}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-ecommerce_pass}
+      PAGOS_URL: http://servicio-pagos:8000
+      LOGISTICA_GRPC_HOST: servicio-logistica
+      LOGISTICA_GRPC_PORT: 50051
+      LOGISTICA_GRPC_DEADLINE_MS: 2000
     depends_on:
       postgres-primary:
         condition: service_healthy
@@ -163,9 +184,118 @@ services:
         condition: service_started
       eureka-server:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - microservicios-net
+
+  # ==========================================
+  # BROKER DE MENSAJERIA: RABBITMQ
+  # ==========================================
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: rabbitmq
+    # hostname fijo: RabbitMQ guarda sus datos (colas durables y mensajes persistentes)
+    # por nombre de nodo, asi sobreviven a un stop/start del contenedor (prueba P08).
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-ecommerce}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-ecommerce_pass}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    networks:
+      - microservicios-net
+
+  # ==========================================
+  # SERVICIO B (PYTHON / FASTAPI): PAGOS
+  # API REST (validacion de billetera, consultas) + worker consumidor de RabbitMQ.
+  # Mismo codigo e imagen; dos procesos para poder detener el consumidor sin
+  # afectar la API REST (pruebas P02/P03).
+  # ==========================================
+  servicio-pagos:
+    build:
+      context: ./servicio-pagos
+    container_name: servicio-pagos
+    restart: unless-stopped
+    environment: &pagos-env
+      MODO: api
+      DB_HOST: postgres-primary
+      DB_PORT: 5432
+      DB_NAME: pagos_db
+      DB_USER: ${POSTGRES_USER:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres_password}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-ecommerce}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-ecommerce_pass}
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+    networks:
+      - microservicios-net
+
+  servicio-pagos-worker:
+    build:
+      context: ./servicio-pagos
+    container_name: servicio-pagos-worker
+    restart: unless-stopped
+    environment:
+      <<: *pagos-env
+      MODO: worker
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      servicio-pagos:
+        condition: service_healthy
+    networks:
+      - microservicios-net
+
+  # ==========================================
+  # SERVICIO C (GO): LOGISTICA - gRPC + RabbitMQ
+  # ==========================================
+  servicio-logistica:
+    build:
+      context: ./servicio-logistica
+    container_name: servicio-logistica
+    restart: unless-stopped
+    environment:
+      GRPC_PORT: 50051
+      DB_HOST: postgres-primary
+      DB_PORT: 5432
+      DB_NAME: logistica_db
+      DB_USER: ${POSTGRES_USER:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres_password}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-ecommerce}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-ecommerce_pass}
+    ports:
+      - "50051:50051"
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
     networks:
       - microservicios-net
 
 networks:
   microservicios-net:
+    name: microservicios-net
     driver: bridge

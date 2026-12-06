@@ -7,7 +7,7 @@ $healthUrl = "http://localhost:8080/api/pedidos/db/health"
 $pedidoUrl = "http://localhost:8080/api/pedidos"
 
 Write-Host "1. Escribiendo un pedido mientras 'postgres-replica-1' esta detenida..." -ForegroundColor Yellow
-$body = @{ cliente = "Jean Stalin"; productoCodigo = "PROD-004"; cantidad = 1 } | ConvertTo-Json
+$body = @{ cliente = "Jaen Estalin"; productoCodigo = "PROD-004"; cantidad = 1 } | ConvertTo-Json
 $nuevo = Invoke-RestMethod -Uri $pedidoUrl -Method Post -Body $body -Headers @{ "Content-Type" = "application/json" }
 Write-Host "   Pedido creado en PRIMARY: $($nuevo.numeroPedido)" -ForegroundColor White
 $filasPrimario = docker exec postgres-primary psql -U postgres -d pedidos_db -tAc "SELECT count(*) FROM pedidos"

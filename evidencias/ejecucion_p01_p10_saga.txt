@@ -1,0 +1,473 @@
+**********************
+Inicio de transcripción de PowerShell
+Hora de inicio: 20261206143548
+**********************
+
+==========================================================
+ P01 - Flujo distribuido exitoso (REST + gRPC + RabbitMQ + Saga)
+==========================================================
+   (datos de prueba: billeteras restablecidas a su saldo inicial)
+
+>> Estado inicial
+   Stock PROD-001 = 44 | saldo cliente-001 = 500000 centavos
+
+>> POST /api/pedidos/checkout via Gateway (cliente=cliente-001, 1 x PROD-001, destino=Santa Elena)
+   {"numeroPedido":"PED-30F891CD","estado":"PAGO_PENDIENTE","precioTotal":853.0,"costoEnvio":3.0,"cotizacionId":"COT-160FFC23","consultarEstado":"/api/pedidos/PED-30F891CD/saga"}
+   [OK] HTTP 202 Accepted: la Saga se inicio y continua de forma asincrona
+
+>> Esperando a que la Saga converja...
+   Pedido PED-30F891CD | estado=COMPLETADO | total=853 (envio 3) | pago=PAG-F1CFAFCA | guia=GUIA-006B8C38
+   Historial de la Saga:
+        (inicio)         -> PAGO_PENDIENTE        [HTTP POST /api/pedidos/checkout] stock reservado; cotizacion COT-160FFC23 envio $3.00
+        PAGO_PENDIENTE   -> ENVIO_PENDIENTE       [evento PagoAprobado] pago PAG-F1CFAFCA aprobado
+        ENVIO_PENDIENTE  -> COMPLETADO            [evento EnvioProgramado] guia GUIA-006B8C38, entrega estimada 2026-12-07
+   Outbox:
+        PagoSolicitado       ENVIADO   intentos=1 eventId=e2e6cb3d-7f64-41fc-b237-b8b5f26d5903
+        EnvioSolicitado      ENVIADO   intentos=1 eventId=e40de4e8-e2ae-412b-b393-9dc09e31c513
+   Mensajes procesados por el orquestador:
+        PagoAprobado     eventId=d5c5df35-6cce-477b-adc9-fb28650b0de6
+        EnvioProgramado  eventId=8b1150ab-9e95-44b0-b8ce-bab5bcfbcce7
+   [OK] Estado final COMPLETADO
+   [OK] Outbox: PagoSolicitado y EnvioSolicitado publicados y confirmados
+
+>> Efectos persistidos en cada servicio (cada uno en su propia base)
+   [OK] productos_db: stock descontado (44 -> 43)
+   [OK] pagos_db: pago PAG-F1CFAFCA APROBADO por 85300 centavos (saldo 500000 -> 414700)
+      numero_pedido |  numero_guia  |   ciudad    |      zona       |   estado   | fecha_estimada
+     ---------------+---------------+-------------+-----------------+------------+----------------
+      PED-30F891CD  | GUIA-006B8C38 | SANTA ELENA | COSTA-PENINSULA | PROGRAMADO | 2026-12-07
+     (1 row)
+
+
+>> Trazabilidad por correlationId=PED-30F891CD en los logs
+   Logs de servicio-pedidos-1 (filtro: PED-30F891CD):
+     2026-12-06T19:35:49.440Z  INFO 1 --- [servicio-pedidos] [   scheduling-3] c.u.pedidos.messaging.OutboxDispatcher   : [OUTBOX] correlationId=PED-30F891CD eventId=e2e6cb3d-7f64-41fc-b237-b8b5f26d5903 PagoSolicitado PUBLICADO y confirmado (rk=pago.solicitado, intento 1)
+     2026-12-06T19:35:49.443Z  INFO 1 --- [servicio-pedidos] [aga-listener-13] c.upse.pedidos.messaging.SagaListener    : [SAGA] correlationId=PED-30F891CD eventId=d5c5df35-6cce-477b-adc9-fb28650b0de6 eventType=PagoAprobado RECIBIDO de pedidos.saga (intento 1)
+     2026-12-06T19:35:49.446Z  INFO 1 --- [servicio-pedidos] [aga-listener-13] com.upse.pedidos.saga.SagaOrquestador    : [SAGA] correlationId=PED-30F891CD eventId=d5c5df35-6cce-477b-adc9-fb28650b0de6 TRANSICION PAGO_PENDIENTE -> ENVIO_PENDIENTE (pago PAG-F1CFAFCA aprobado)
+     2026-12-06T19:35:49.447Z  INFO 1 --- [servicio-pedidos] [aga-listener-13] com.upse.pedidos.saga.SagaOrquestador    : [OUTBOX] correlationId=PED-30F891CD eventId=e40de4e8-e2ae-412b-b393-9dc09e31c513 EnvioSolicitado registrado como PENDIENTE (rk=envio.solicitado)
+   Logs de servicio-pedidos-2 (filtro: PED-30F891CD):
+     2026-12-06T19:35:49.162Z  INFO 1 --- [servicio-pedidos] [nio-8081-exec-7] com.upse.pedidos.saga.SagaOrquestador    : [SAGA] correlationId=PED-30F891CD INICIO checkout cliente=cliente-001 producto=PROD-001 cantidad=1 ciudad=Santa Elena
+     2026-12-06T19:35:49.165Z  INFO 1 --- [servicio-pedidos] [nio-8081-exec-7] com.upse.pedidos.client.PagosClient      : [SAGA] correlationId=PED-30F891CD REST Java->Python GET /api/pagos/billeteras/cliente-001 -> estado=ACTIVA (3 ms)
+     2026-12-06T19:35:49.168Z  INFO 1 --- [servicio-pedidos] [nio-8081-exec-7] c.u.pedidos.client.LogisticaGrpcClient   : [SAGA] correlationId=PED-30F891CD gRPC Java->Go CotizarEnvio ciudad=Santa Elena cantidad=1 -> cobertura=true costoCentavos=300 cotizacionId=COT-160FFC23 (3 ms)
+     2026-12-06T19:35:49.185Z  INFO 1 --- [servicio-pedidos] [nio-8081-exec-7] com.upse.pedidos.saga.SagaOrquestador    : [SAGA] correlationId=PED-30F891CD paso 1 OK: stock reservado (1 x PROD-001)
+     2026-12-06T19:35:49.189Z  INFO 1 --- [servicio-pedidos] [nio-8081-exec-7] com.upse.pedidos.saga.SagaOrquestador    : [OUTBOX] correlationId=PED-30F891CD eventId=e2e6cb3d-7f64-41fc-b237-b8b5f26d5903 PagoSolicitado registrado como PENDIENTE (rk=pago.solicitado)
+     2026-12-06T19:35:49.191Z  INFO 1 --- [servicio-pedidos] [nio-8081-exec-7] com.upse.pedidos.saga.SagaOrquestador    : [SAGA] correlationId=PED-30F891CD estado=PAGO_PENDIENTE total=$853.00 (pedido + outbox PagoSolicitado en la misma transaccion)
+     2026-12-06T19:35:50.444Z  INFO 1 --- [servicio-pedidos] [   scheduling-3] c.u.pedidos.messaging.OutboxDispatcher   : [OUTBOX] correlationId=PED-30F891CD eventId=e40de4e8-e2ae-412b-b393-9dc09e31c513 EnvioSolicitado PUBLICADO y confirmado (rk=envio.solicitado, intento 1)
+     2026-12-06T19:35:50.448Z  INFO 1 --- [servicio-pedidos] [aga-listener-13] c.upse.pedidos.messaging.SagaListener    : [SAGA] correlationId=PED-30F891CD eventId=8b1150ab-9e95-44b0-b8ce-bab5bcfbcce7 eventType=EnvioProgramado RECIBIDO de pedidos.saga (intento 1)
+     2026-12-06T19:35:50.451Z  INFO 1 --- [servicio-pedidos] [aga-listener-13] com.upse.pedidos.saga.SagaOrquestador    : [SAGA] correlationId=PED-30F891CD eventId=8b1150ab-9e95-44b0-b8ce-bab5bcfbcce7 TRANSICION ENVIO_PENDIENTE -> COMPLETADO (guia GUIA-006B8C38, entrega estimada 2026-12-07)
+   Logs de servicio-pagos (filtro: PED-30F891CD):
+     INFO:     172.30.0.10:52152 - "GET /api/pagos/pedidos/PED-30F891CD HTTP/1.1" 200 OK
+     2026-12-06 19:35:49,164 [servicio-pagos/api] INFO correlationId=PED-30F891CD REST GET billetera cliente=cliente-001 -> ACTIVA
+   Logs de servicio-pagos-worker (filtro: PED-30F891CD):
+     2026-12-06 19:35:49,435 [servicio-pagos/worker] INFO correlationId=PED-30F891CD eventId=e2e6cb3d-7f64-41fc-b237-b8b5f26d5903 eventType=PagoSolicitado RECIBIDO de pagos.solicitudes (intento 1)
+     2026-12-06 19:35:49,440 [servicio-pagos/worker] INFO correlationId=PED-30F891CD eventId=e2e6cb3d-7f64-41fc-b237-b8b5f26d5903 PAGO APROBADO pedido=PED-30F891CD cliente=cliente-001 monto=85300 motivo=None
+     2026-12-06 19:35:49,446 [servicio-pagos/worker] INFO correlationId=PED-30F891CD eventId=e2e6cb3d-7f64-41fc-b237-b8b5f26d5903 eventType=PagoSolicitado PUBLICADO PagoAprobado eventId=d5c5df35-6cce-477b-adc9-fb28650b0de6 rk=pago.aprobado (confirmado por el broker)
+   Logs de servicio-logistica (filtro: PED-30F891CD):
+     [servicio-logistica] 2026/12/06 19:35:49.168206 correlationId=PED-30F891CD gRPC CotizarEnvio ciudad=SANTA ELENA cantidad=1 -> cobertura=true costoCentavos=300 cotizacionId=COT-160FFC23
+     [servicio-logistica] 2026/12/06 19:35:50.440163 correlationId=PED-30F891CD eventId=e40de4e8-e2ae-412b-b393-9dc09e31c513 eventType=EnvioSolicitado RECIBIDO de logistica.envios (intento 1)
+     [servicio-logistica] 2026/12/06 19:35:50.446455 correlationId=PED-30F891CD eventId=e40de4e8-e2ae-412b-b393-9dc09e31c513 ENVIO PROGRAMADO pedido=PED-30F891CD ciudad=SANTA ELENA guia=GUIA-006B8C38 motivo="" (commit OK)
+     [servicio-logistica] 2026/12/06 19:35:50.450993 correlationId=PED-30F891CD eventId=e40de4e8-e2ae-412b-b393-9dc09e31c513 eventType=EnvioSolicitado PUBLICADO EnvioProgramado eventId=8b1150ab-9e95-44b0-b8ce-bab5bcfbcce7 rk=envio.programado (confirmado por el broker)
+
+>> Colas de RabbitMQ (vacias tras el procesamiento)
+
+Cola              Listos SinAck Consumidores
+----              ------ ------ ------------
+pagos.solicitudes      0      0            1
+logistica.envios       0      0            1
+pedidos.saga           0      0            2
+
+==========================================================
+ P02 - Consumidor fuera de servicio (servicio-pagos-worker detenido)
+==========================================================
+   (datos de prueba: billeteras restablecidas a su saldo inicial)
+
+>> Deteniendo el consumidor Python de la cola pagos.solicitudes (la API REST de pagos sigue activa)
+
+Cola              Listos SinAck Consumidores
+----              ------ ------ ------------
+pagos.solicitudes      0      0            1
+
+>> Creando 2 pedidos con el consumidor detenido
+   HTTP 202 -> PED-72F3F387 estado=PAGO_PENDIENTE
+   HTTP 202 -> PED-8BEF7997 estado=PAGO_PENDIENTE
+
+>> Mensajes pendientes en la cola del consumidor detenido
+
+Cola              Listos SinAck Consumidores
+----              ------ ------ ------------
+pagos.solicitudes      2      0            0
+   [OK] La cola retiene 2 mensaje(s) persistentes sin consumidor
+      pendiente: PagoSolicitado correlationId=PED-72F3F387 eventId=83b81b9a-15c3-43ff-b185-fadcb0edb095
+      pendiente: PagoSolicitado correlationId=PED-8BEF7997 eventId=00478a88-7bcc-4585-98b1-51e61ddd8798
+   [OK] PED-72F3F387 permanece en PAGO_PENDIENTE (estado intermedio persistido)
+   [OK] PED-8BEF7997 permanece en PAGO_PENDIENTE (estado intermedio persistido)
+   Ejecute P03 para reiniciar el consumidor.
+
+==========================================================
+ P03 - Recuperacion del consumidor y consistencia eventual
+==========================================================
+
+>> Antes de reiniciar
+
+Cola              Listos SinAck Consumidores
+----              ------ ------ ------------
+pagos.solicitudes      2      0            0
+
+>> Reiniciando servicio-pagos-worker
+   [OK] PED-72F3F387 convergio a COMPLETADO
+   [OK] PED-8BEF7997 convergio a COMPLETADO
+
+>> Despues de reiniciar
+
+Cola              Listos SinAck Consumidores
+----              ------ ------ ------------
+pagos.solicitudes      0      0            1
+   [OK] Cola drenada y consumidor conectado de nuevo
+   Pedido PED-72F3F387 | estado=COMPLETADO | total=304.74 (envio 4.75) | pago=PAG-06F8113E | guia=GUIA-33A3C96D
+   Historial de la Saga:
+        (inicio)         -> PAGO_PENDIENTE        [HTTP POST /api/pedidos/checkout] stock reservado; cotizacion COT-C52AB545 envio $4.75
+        PAGO_PENDIENTE   -> ENVIO_PENDIENTE       [evento PagoAprobado] pago PAG-06F8113E aprobado
+        ENVIO_PENDIENTE  -> COMPLETADO            [evento EnvioProgramado] guia GUIA-33A3C96D, entrega estimada 2026-12-08
+   Outbox:
+        PagoSolicitado       ENVIADO   intentos=1 eventId=83b81b9a-15c3-43ff-b185-fadcb0edb095
+        EnvioSolicitado      ENVIADO   intentos=1 eventId=1999bc67-d893-41aa-8896-70ce907e8801
+   Mensajes procesados por el orquestador:
+        PagoAprobado     eventId=b9351d03-c42a-4c93-8da1-d868dfe07930
+        EnvioProgramado  eventId=4291237e-acce-49b7-aeb7-5e968576fee2
+   Logs de servicio-pagos-worker (filtro: PED-72F3F387|PED-8BEF7997):
+     2026-12-06 19:36:14,580 [servicio-pagos/worker] INFO correlationId=PED-72F3F387 eventId=83b81b9a-15c3-43ff-b185-fadcb0edb095 eventType=PagoSolicitado RECIBIDO de pagos.solicitudes (intento 1)
+     2026-12-06 19:36:14,586 [servicio-pagos/worker] INFO correlationId=PED-72F3F387 eventId=83b81b9a-15c3-43ff-b185-fadcb0edb095 PAGO APROBADO pedido=PED-72F3F387 cliente=cliente-002 monto=30474 motivo=None
+     2026-12-06 19:36:14,593 [servicio-pagos/worker] INFO correlationId=PED-72F3F387 eventId=83b81b9a-15c3-43ff-b185-fadcb0edb095 eventType=PagoSolicitado PUBLICADO PagoAprobado eventId=b9351d03-c42a-4c93-8da1-d868dfe07930 rk=pago.aprobado (confirmado por el broker)
+     2026-12-06 19:36:14,594 [servicio-pagos/worker] INFO correlationId=PED-8BEF7997 eventId=00478a88-7bcc-4585-98b1-51e61ddd8798 eventType=PagoSolicitado RECIBIDO de pagos.solicitudes (intento 1)
+     2026-12-06 19:36:14,597 [servicio-pagos/worker] INFO correlationId=PED-8BEF7997 eventId=00478a88-7bcc-4585-98b1-51e61ddd8798 PAGO APROBADO pedido=PED-8BEF7997 cliente=cliente-002 monto=30474 motivo=None
+     2026-12-06 19:36:14,605 [servicio-pagos/worker] INFO correlationId=PED-8BEF7997 eventId=00478a88-7bcc-4585-98b1-51e61ddd8798 eventType=PagoSolicitado PUBLICADO PagoAprobado eventId=a8d1731a-c540-4cfd-b024-2e1ea6a006b5 rk=pago.aprobado (confirmado por el broker)
+
+==========================================================
+ P04 - Entrega duplicada (mismo eventId)
+==========================================================
+   (datos de prueba: billeteras restablecidas a su saldo inicial)
+
+>> Creando un pedido de referencia
+   PED-7F0B047F -> COMPLETADO
+   PagoSolicitado eventId=71450fbc-0562-46b5-90e8-4aa4ac4d62b0 | saldo=496150 | movimientos del pedido=1
+
+>> Caso A: el outbox vuelve a publicar el MISMO evento (simula 'publicado pero no marcado ENVIADO')
+
+>> Caso B: se reinyecta el mismo mensaje directamente en RabbitMQ (management API)
+   routed=True (EnvioSolicitado eventId=6a07ab5d-2aa6-4fab-a0bb-7d8a98589ffd)
+
+>> Verificacion: ningun efecto de negocio se repitio
+   [OK] Saldo sin cambios (496150 -> 496150): el pago NO se cobro dos veces
+   [OK] Movimientos de billetera del pedido: 1 -> 1
+   [OK] La Saga no repitio transiciones (historial: 3 pasos)
+      numero_pedido | envios
+     ---------------+--------
+      PED-7F0B047F  |      1
+     (1 row)
+
+   Logs de servicio-pagos-worker (filtro: DUPLICADO):
+     2026-12-06 19:36:25,526 [servicio-pagos/worker] INFO correlationId=PED-7F0B047F eventId=71450fbc-0562-46b5-90e8-4aa4ac4d62b0 eventType=PagoSolicitado DUPLICADO: efecto ya aplicado, no se repite; se reenvia la respuesta 64789c46-4709-48a4-b175-8a2831cb7ec9 (PagoAprobado)
+   Logs de servicio-logistica (filtro: DUPLICADO):
+     [servicio-logistica] 2026/12/06 19:36:30.023646 correlationId=PED-7F0B047F eventId=6a07ab5d-2aa6-4fab-a0bb-7d8a98589ffd eventType=EnvioSolicitado DUPLICADO: el envio del pedido PED-7F0B047F ya fue procesado; no se repite el efecto, se reenvia la respuesta 44cbfc58-183f-4938-80f1-f50f395fccfb (EnvioProgramado)
+   Logs de servicio-pedidos-1 (filtro: DUPLICADO):
+     2026-12-06T19:36:25.530Z  INFO 1 --- [servicio-pedidos] [aga-listener-13] c.upse.pedidos.messaging.SagaListener    : [SAGA] correlationId=PED-7F0B047F eventId=64789c46-4709-48a4-b175-8a2831cb7ec9 eventType=PagoAprobado DUPLICADO: eventId ya procesado; no se repite la transicion
+   Logs de servicio-pedidos-2 (filtro: DUPLICADO):
+     2026-12-06T19:36:30.026Z  INFO 1 --- [servicio-pedidos] [aga-listener-13] c.upse.pedidos.messaging.SagaListener    : [SAGA] correlationId=PED-7F0B047F eventId=44cbfc58-183f-4938-80f1-f50f395fccfb eventType=EnvioProgramado DUPLICADO: eventId ya procesado; no se repite la transicion
+
+==========================================================
+ P05 - Error transitorio durante el consumo (reintentos limitados)
+==========================================================
+   (datos de prueba: billeteras restablecidas a su saldo inicial)
+
+>> Inyectando 2 fallos transitorios en el consumidor de pagos (POST /api/pagos/admin/fallos)
+   Fallos pendientes: 2
+   Pedido PED-5ECCB0D5 (HTTP 202)
+
+>> Durante los reintentos
+
+Cola                    Listos SinAck Consumidores
+----                    ------ ------ ------------
+pagos.solicitudes            0      0            1
+pagos.solicitudes.retry      0      0            0
+pagos.solicitudes.dlq        6      0            0
+   Pedido PED-5ECCB0D5 | estado=COMPLETADO | total=268 (envio 8) | pago=PAG-B69817DA | guia=GUIA-E91226D6
+   Historial de la Saga:
+        (inicio)         -> PAGO_PENDIENTE        [HTTP POST /api/pedidos/checkout] stock reservado; cotizacion COT-5D20B593 envio $8.00
+        PAGO_PENDIENTE   -> ENVIO_PENDIENTE       [evento PagoAprobado] pago PAG-B69817DA aprobado
+        ENVIO_PENDIENTE  -> COMPLETADO            [evento EnvioProgramado] guia GUIA-E91226D6, entrega estimada 2026-12-09
+   Outbox:
+        PagoSolicitado       ENVIADO   intentos=1 eventId=f2557e5c-cdd6-46e6-8cc3-d21860d4dab4
+        EnvioSolicitado      ENVIADO   intentos=1 eventId=26bc9d8a-849c-4f0f-bd9c-f708b9ef70ef
+   Mensajes procesados por el orquestador:
+        PagoAprobado     eventId=80fb9548-6776-4479-8a2d-fefbeaa28240
+        EnvioProgramado  eventId=60b45d29-b253-4bfb-a9ac-b60ccc395d0d
+   [OK] Recuperado tras los reintentos: estado COMPLETADO en 7.9 s (2 reintentos x 3 s)
+   Logs de servicio-pagos-worker (filtro: PED-5ECCB0D5):
+     2026-12-06 19:36:35,548 [servicio-pagos/worker] INFO correlationId=PED-5ECCB0D5 eventId=f2557e5c-cdd6-46e6-8cc3-d21860d4dab4 eventType=PagoSolicitado RECIBIDO de pagos.solicitudes (intento 1)
+     2026-12-06 19:36:35,554 [servicio-pagos/worker] WARNING correlationId=PED-5ECCB0D5 eventId=f2557e5c-cdd6-46e6-8cc3-d21860d4dab4 eventType=PagoSolicitado ERROR TRANSITORIO: fallo transitorio simulado (quedan 1) -> reintento 1/3 en 3000 ms (cola pagos.solicitudes.retry)
+     2026-12-06 19:36:38,552 [servicio-pagos/worker] INFO correlationId=PED-5ECCB0D5 eventId=f2557e5c-cdd6-46e6-8cc3-d21860d4dab4 eventType=PagoSolicitado RECIBIDO de pagos.solicitudes (intento 2)
+     2026-12-06 19:36:38,559 [servicio-pagos/worker] WARNING correlationId=PED-5ECCB0D5 eventId=f2557e5c-cdd6-46e6-8cc3-d21860d4dab4 eventType=PagoSolicitado ERROR TRANSITORIO: fallo transitorio simulado (quedan 0) -> reintento 2/3 en 3000 ms (cola pagos.solicitudes.retry)
+     2026-12-06 19:36:41,557 [servicio-pagos/worker] INFO correlationId=PED-5ECCB0D5 eventId=f2557e5c-cdd6-46e6-8cc3-d21860d4dab4 eventType=PagoSolicitado RECIBIDO de pagos.solicitudes (intento 3)
+     2026-12-06 19:36:41,560 [servicio-pagos/worker] INFO correlationId=PED-5ECCB0D5 eventId=f2557e5c-cdd6-46e6-8cc3-d21860d4dab4 PAGO APROBADO pedido=PED-5ECCB0D5 cliente=cliente-002 monto=26800 motivo=None
+     2026-12-06 19:36:41,569 [servicio-pagos/worker] INFO correlationId=PED-5ECCB0D5 eventId=f2557e5c-cdd6-46e6-8cc3-d21860d4dab4 eventType=PagoSolicitado PUBLICADO PagoAprobado eventId=80fb9548-6776-4479-8a2d-fefbeaa28240 rk=pago.aprobado (confirmado por el broker)
+   Mensajes en DLQ: 6 (este pedido no llego a la DLQ)
+
+==========================================================
+ P06 - Mensaje no procesable -> DLQ sin bloquear el flujo
+==========================================================
+   (datos de prueba: billeteras restablecidas a su saldo inicial)
+   Mensajes en pagos.solicitudes.dlq antes: 6
+
+>> Publicando un PagoSolicitado que viola el contrato (montoCentavos negativo)
+   routed=True eventId=5297c91b-235f-4196-9714-9859cbd31589
+
+>> Publicando un mensaje que no es JSON
+   routed=True messageId=0720c71f-368c-4ccf-be1e-c3cae31b69a9
+
+>> Inmediatamente despues, un pedido normal (no debe quedar bloqueado detras del mensaje invalido)
+   [OK] Pedido PED-9BE6FEB7 -> COMPLETADO: el flujo continua
+
+>> Contenido de la DLQ
+   [OK] pagos.solicitudes.dlq: 6 -> 8 mensajes
+      message_id=5297c91b-235f-4196-9714-9859cbd31589 | x-error-reason=payload de PagoSolicitado invalido: numeroPedido, cliente y montoCentavos>0 son obligatorios
+      message_id=0720c71f-368c-4ccf-be1e-c3cae31b69a9 | x-error-reason=JSON invalido: Expecting value: line 1 column 1 (char 0)
+
+Cola                  Listos SinAck Consumidores
+----                  ------ ------ ------------
+pagos.solicitudes          0      0            1
+pagos.solicitudes.dlq      8      0            0
+   Logs de servicio-pagos-worker (filtro: DLQ):
+     2026-12-06 19:36:48,450 [servicio-pagos/worker] ERROR correlationId=PED-VENENO1 eventId=5297c91b-235f-4196-9714-9859cbd31589 eventType=PagoSolicitado ENVIADO A DLQ pagos.solicitudes.dlq: payload de PagoSolicitado invalido: numeroPedido, cliente y montoCentavos>0 son obligatorios
+     2026-12-06 19:36:48,459 [servicio-pagos/worker] ERROR correlationId=? eventId=? ENVIADO A DLQ pagos.solicitudes.dlq: JSON invalido: Expecting value: line 1 column 1 (char 0)
+
+==========================================================
+ P07 - Saga y compensacion
+==========================================================
+   (datos de prueba: billeteras restablecidas a su saldo inicial)
+
+>> Caso A: el pago es rechazado DESPUES de reservar stock -> compensacion: liberar inventario
+   Stock inicial PROD-003 = 75 | saldo cliente-sin-saldo = 2000 centavos
+   HTTP 202 -> PED-003A9E75 total=115.5 (stock reservado: 73)
+   Pedido PED-003A9E75 | estado=CANCELADO_COMPENSADO | total=115.5 (envio 5.5) | pago=PAG-B22C00CB | guia=
+   Motivo: pago rechazado: saldo insuficiente (disponible 2000, requerido 11550 centavos)
+   Historial de la Saga:
+        (inicio)         -> PAGO_PENDIENTE        [HTTP POST /api/pedidos/checkout] stock reservado; cotizacion COT-4E7C1888 envio $5.50
+        PAGO_PENDIENTE   -> CANCELADO_COMPENSADO  [evento PagoRechazado] pago rechazado: saldo insuficiente (disponible 2000, requerido 11550 centavos); reserva de stock liberada
+   Outbox:
+        PagoSolicitado       ENVIADO   intentos=1 eventId=2167e41e-1af2-4e2e-821d-b8d89263d1ef
+   Mensajes procesados por el orquestador:
+        PagoRechazado    eventId=fab4e9d7-064d-4ee0-b942-add14ea5059e
+   [OK] Estado final coherente: CANCELADO_COMPENSADO
+   [OK] Stock restaurado por la compensacion (75 -> 75)
+   [OK] Reserva persistida como LIBERADA (12/06/2026 19:36:54) motivo: pago rechazado: saldo insuficiente (disponible 2000, requerido 11550 centavos)
+
+>> Caso B: el envio falla DESPUES de cobrar -> compensaciones: liberar stock + reembolsar pago
+   Stock PROD-003 = 75 | saldo cliente-002 = 300000 (LOJA tiene cobertura pero cupo de despacho agotado)
+   HTTP 202 -> PED-F4399490 total=121.4
+   Pedido PED-F4399490 | estado=CANCELADO_COMPENSADO | total=121.4 (envio 11.4) | pago=PAG-5900BB95 | guia=
+   Motivo: envio fallido: cupo de despacho agotado para LOJA (0/0)
+   Historial de la Saga:
+        (inicio)         -> PAGO_PENDIENTE        [HTTP POST /api/pedidos/checkout] stock reservado; cotizacion COT-56BBF415 envio $11.40
+        PAGO_PENDIENTE   -> ENVIO_PENDIENTE       [evento PagoAprobado] pago PAG-5900BB95 aprobado
+        ENVIO_PENDIENTE  -> COMPENSANDO           [evento EnvioFallido] envio fallido: cupo de despacho agotado para LOJA (0/0); stock liberado; reembolso solicitado
+        COMPENSANDO      -> CANCELADO_COMPENSADO  [evento PagoReembolsado] reembolso de 12140 centavos (pago PAG-5900BB95)
+   Outbox:
+        PagoSolicitado       ENVIADO   intentos=1 eventId=93db977c-2ac9-4b06-ab62-772ab1ef80f4
+        EnvioSolicitado      ENVIADO   intentos=1 eventId=e31dbff0-e8f6-49a8-92b5-65c7b60619d4
+        ReembolsoSolicitado  ENVIADO   intentos=1 eventId=7606f099-2e69-43d4-acae-6a9789270fbb
+   Mensajes procesados por el orquestador:
+        PagoAprobado     eventId=8e92d7d4-d10f-4b34-9e11-84e2315794ae
+        EnvioFallido     eventId=fd0c2476-3390-4a65-a724-35d84864c2e2
+        PagoReembolsado  eventId=e97acfed-5892-47c1-946b-32ad3954e629
+   [OK] Estado final coherente: CANCELADO_COMPENSADO
+   [OK] Stock restaurado (75 -> 75)
+   [OK] Saldo restaurado por el reembolso (300000 -> 300000)
+   [OK] Pago PAG-5900BB95 persistido como REEMBOLSADO
+
+numeroPedido tipo      montoCentavos eventId
+------------ ----      ------------- -------
+PED-F4399490 DEBITO            12140 93db977c-2ac9-4b06-ab62-772ab1ef80f4
+PED-F4399490 REEMBOLSO         12140 7606f099-2e69-43d4-acae-6a9789270fbb
+      numero_pedido |  estado   |                  motivo
+     ---------------+-----------+------------------------------------------
+      PED-F4399490  | RECHAZADO | cupo de despacho agotado para LOJA (0/0)
+     (1 row)
+
+   Logs de servicio-pedidos-1 (filtro: COMPENSACION|PED-F4399490):
+     2026-12-06T19:36:54.619Z  INFO 1 --- [servicio-pedidos] [aga-listener-13] com.upse.pedidos.saga.SagaOrquestador    : [SAGA] correlationId=PED-003A9E75 COMPENSACION: reserva de stock liberada
+     2026-12-06T19:36:55.615Z  INFO 1 --- [servicio-pedidos] [   scheduling-1] c.u.pedidos.messaging.OutboxDispatcher   : [OUTBOX] correlationId=PED-F4399490 eventId=93db977c-2ac9-4b06-ab62-772ab1ef80f4 PagoSolicitado PUBLICADO y confirmado (rk=pago.solicitado, intento 1)
+     2026-12-06T19:36:56.627Z  INFO 1 --- [servicio-pedidos] [aga-listener-13] c.upse.pedidos.messaging.SagaListener    : [SAGA] correlationId=PED-F4399490 eventId=fd0c2476-3390-4a65-a724-35d84864c2e2 eventType=EnvioFallido RECIBIDO de pedidos.saga (intento 1)
+     2026-12-06T19:36:56.642Z  INFO 1 --- [servicio-pedidos] [aga-listener-13] com.upse.pedidos.saga.SagaOrquestador    : [SAGA] correlationId=PED-F4399490 COMPENSACION: reserva de stock liberada
+     2026-12-06T19:36:56.643Z  INFO 1 --- [servicio-pedidos] [aga-listener-13] com.upse.pedidos.saga.SagaOrquestador    : [SAGA] correlationId=PED-F4399490 eventId=fd0c2476-3390-4a65-a724-35d84864c2e2 TRANSICION ENVIO_PENDIENTE -> COMPENSANDO (envio fallido: cupo de despacho agotado para LOJA (0/0); stock liberado; reembolso solicitado)
+     2026-12-06T19:36:56.644Z  INFO 1 --- [servicio-pedidos] [aga-listener-13] com.upse.pedidos.saga.SagaOrquestador    : [OUTBOX] correlationId=PED-F4399490 eventId=7606f099-2e69-43d4-acae-6a9789270fbb ReembolsoSolicitado registrado como PENDIENTE (rk=pago.reembolso.solicitado)
+     2026-12-06T19:36:57.626Z  INFO 1 --- [servicio-pedidos] [   scheduling-2] c.u.pedidos.messaging.OutboxDispatcher   : [OUTBOX] correlationId=PED-F4399490 eventId=7606f099-2e69-43d4-acae-6a9789270fbb ReembolsoSolicitado PUBLICADO y confirmado (rk=pago.reembolso.solicitado, intento 1)
+   Logs de servicio-pedidos-2 (filtro: COMPENSACION|PED-F4399490):
+     2026-12-06T19:36:54.990Z  INFO 1 --- [servicio-pedidos] [nio-8081-exec-6] com.upse.pedidos.saga.SagaOrquestador    : [OUTBOX] correlationId=PED-F4399490 eventId=93db977c-2ac9-4b06-ab62-772ab1ef80f4 PagoSolicitado registrado como PENDIENTE (rk=pago.solicitado)
+     2026-12-06T19:36:54.992Z  INFO 1 --- [servicio-pedidos] [nio-8081-exec-6] com.upse.pedidos.saga.SagaOrquestador    : [SAGA] correlationId=PED-F4399490 estado=PAGO_PENDIENTE total=$121.40 (pedido + outbox PagoSolicitado en la misma transaccion)
+     2026-12-06T19:36:55.613Z  INFO 1 --- [servicio-pedidos] [aga-listener-13] c.upse.pedidos.messaging.SagaListener    : [SAGA] correlationId=PED-F4399490 eventId=8e92d7d4-d10f-4b34-9e11-84e2315794ae eventType=PagoAprobado RECIBIDO de pedidos.saga (intento 1)
+     2026-12-06T19:36:55.617Z  INFO 1 --- [servicio-pedidos] [aga-listener-13] com.upse.pedidos.saga.SagaOrquestador    : [SAGA] correlationId=PED-F4399490 eventId=8e92d7d4-d10f-4b34-9e11-84e2315794ae TRANSICION PAGO_PENDIENTE -> ENVIO_PENDIENTE (pago PAG-5900BB95 aprobado)
+     2026-12-06T19:36:55.618Z  INFO 1 --- [servicio-pedidos] [aga-listener-13] com.upse.pedidos.saga.SagaOrquestador    : [OUTBOX] correlationId=PED-F4399490 eventId=e31dbff0-e8f6-49a8-92b5-65c7b60619d4 EnvioSolicitado registrado como PENDIENTE (rk=envio.solicitado)
+     2026-12-06T19:36:56.628Z  INFO 1 --- [servicio-pedidos] [   scheduling-2] c.u.pedidos.messaging.OutboxDispatcher   : [OUTBOX] correlationId=PED-F4399490 eventId=e31dbff0-e8f6-49a8-92b5-65c7b60619d4 EnvioSolicitado PUBLICADO y confirmado (rk=envio.solicitado, intento 1)
+     2026-12-06T19:36:57.628Z  INFO 1 --- [servicio-pedidos] [aga-listener-13] c.upse.pedidos.messaging.SagaListener    : [SAGA] correlationId=PED-F4399490 eventId=e97acfed-5892-47c1-946b-32ad3954e629 eventType=PagoReembolsado RECIBIDO de pedidos.saga (intento 1)
+     2026-12-06T19:36:57.631Z  INFO 1 --- [servicio-pedidos] [aga-listener-13] com.upse.pedidos.saga.SagaOrquestador    : [SAGA] correlationId=PED-F4399490 eventId=e97acfed-5892-47c1-946b-32ad3954e629 TRANSICION COMPENSANDO -> CANCELADO_COMPENSADO (reembolso de 12140 centavos (pago PAG-5900BB95))
+
+==========================================================
+ P08 - Caida del broker / Transactional Outbox
+==========================================================
+   (datos de prueba: billeteras restablecidas a su saldo inicial)
+
+>> Deteniendo RabbitMQ
+
+>> Creando un pedido con el broker caido (REST, gRPC y Feign son sincronos y siguen operando)
+   HTTP 202 -> PED-B8B251B4 estado=PAGO_PENDIENTE
+   [OK] El cambio local se confirmo aunque el broker no esta disponible
+
+>> Cambio local + evento pendiente guardados en la misma transaccion
+   [OK] Pedido persistido en PAGO_PENDIENTE
+   [OK] Outbox PagoSolicitado PENDIENTE, intentos=1, ultimoError=java.net.SocketTimeoutException: Connect timed out
+                       id                  |   event_type   |  estado   | intentos |                    ultimo_error
+     --------------------------------------+----------------+-----------+----------+----------------------------------------------------
+      681617ac-1bda-450e-b73c-3105fc28321f | PagoSolicitado | PENDIENTE |        1 | java.net.SocketTimeoutException: Connect timed out
+     (1 row)
+
+   Logs de servicio-pedidos-1 (filtro: OUTBOX.*PED-B8B251B4|PENDIENTE):
+     2026-12-06T19:36:56.644Z  INFO 1 --- [servicio-pedidos] [aga-listener-13] com.upse.pedidos.saga.SagaOrquestador    : [OUTBOX] correlationId=PED-F4399490 eventId=7606f099-2e69-43d4-acae-6a9789270fbb ReembolsoSolicitado registrado como PENDIENTE (rk=pago.reembolso.solicitado)
+     2026-12-06T19:37:01.753Z  INFO 1 --- [servicio-pedidos] [io-8081-exec-10] com.upse.pedidos.saga.SagaOrquestador    : [OUTBOX] correlationId=PED-B8B251B4 eventId=681617ac-1bda-450e-b73c-3105fc28321f PagoSolicitado registrado como PENDIENTE (rk=pago.solicitado)
+     2026-12-06T19:37:01.754Z  INFO 1 --- [servicio-pedidos] [io-8081-exec-10] com.upse.pedidos.saga.SagaOrquestador    : [SAGA] correlationId=PED-B8B251B4 estado=PAGO_PENDIENTE total=$265.75 (pedido + outbox PagoSolicitado en la misma transaccion)
+     2026-12-06T19:37:04.643Z  WARN 1 --- [servicio-pedidos] [   scheduling-2] c.u.pedidos.messaging.OutboxDispatcher   : [OUTBOX] correlationId=PED-B8B251B4 eventId=681617ac-1bda-450e-b73c-3105fc28321f PagoSolicitado sigue PENDIENTE (intento 1): java.net.SocketTimeoutException: Connect timed out
+   Logs de servicio-pedidos-2 (filtro: OUTBOX.*PED-B8B251B4|PENDIENTE):
+     2026-12-06T19:36:54.990Z  INFO 1 --- [servicio-pedidos] [nio-8081-exec-6] com.upse.pedidos.saga.SagaOrquestador    : [OUTBOX] correlationId=PED-F4399490 eventId=93db977c-2ac9-4b06-ab62-772ab1ef80f4 PagoSolicitado registrado como PENDIENTE (rk=pago.solicitado)
+     2026-12-06T19:36:54.992Z  INFO 1 --- [servicio-pedidos] [nio-8081-exec-6] com.upse.pedidos.saga.SagaOrquestador    : [SAGA] correlationId=PED-F4399490 estado=PAGO_PENDIENTE total=$121.40 (pedido + outbox PagoSolicitado en la misma transaccion)
+     2026-12-06T19:36:55.617Z  INFO 1 --- [servicio-pedidos] [aga-listener-13] com.upse.pedidos.saga.SagaOrquestador    : [SAGA] correlationId=PED-F4399490 eventId=8e92d7d4-d10f-4b34-9e11-84e2315794ae TRANSICION PAGO_PENDIENTE -> ENVIO_PENDIENTE (pago PAG-5900BB95 aprobado)
+     2026-12-06T19:36:55.618Z  INFO 1 --- [servicio-pedidos] [aga-listener-13] com.upse.pedidos.saga.SagaOrquestador    : [OUTBOX] correlationId=PED-F4399490 eventId=e31dbff0-e8f6-49a8-92b5-65c7b60619d4 EnvioSolicitado registrado como PENDIENTE (rk=envio.solicitado)
+
+>> Reiniciando RabbitMQ
+   rabbitmq: healthy
+   Pedido PED-B8B251B4 | estado=COMPLETADO | total=265.75 (envio 5.75) | pago=PAG-59D12606 | guia=GUIA-71415566
+   Historial de la Saga:
+        (inicio)         -> PAGO_PENDIENTE        [HTTP POST /api/pedidos/checkout] stock reservado; cotizacion COT-8E380BF0 envio $5.75
+        PAGO_PENDIENTE   -> ENVIO_PENDIENTE       [evento PagoAprobado] pago PAG-59D12606 aprobado
+        ENVIO_PENDIENTE  -> COMPLETADO            [evento EnvioProgramado] guia GUIA-71415566, entrega estimada 2026-12-08
+   Outbox:
+        PagoSolicitado       ENVIADO   intentos=12 eventId=681617ac-1bda-450e-b73c-3105fc28321f
+        EnvioSolicitado      ENVIADO   intentos=1 eventId=316b9b70-028c-4f08-9355-5f6dbb193b5e
+   Mensajes procesados por el orquestador:
+        PagoAprobado     eventId=9c850bd2-c93a-410e-9cb8-df3f38413a52
+        EnvioProgramado  eventId=38875058-ed46-4f2f-8c57-dacfc7e51d70
+   [OK] El despachador publico el evento pendiente y la Saga convergio a COMPLETADO
+   [OK] Un solo DEBITO para el pedido (sin efectos duplicados)
+   Saldo cliente-001: 500000 -> 473425
+   Logs de servicio-pedidos-1 (filtro: RabbitMQ disponible|OUTBOX.*PED-B8B251B4):
+     2026-12-06T19:37:01.753Z  INFO 1 --- [servicio-pedidos] [io-8081-exec-10] com.upse.pedidos.saga.SagaOrquestador    : [OUTBOX] correlationId=PED-B8B251B4 eventId=681617ac-1bda-450e-b73c-3105fc28321f PagoSolicitado registrado como PENDIENTE (rk=pago.solicitado)
+     2026-12-06T19:37:04.643Z  WARN 1 --- [servicio-pedidos] [   scheduling-2] c.u.pedidos.messaging.OutboxDispatcher   : [OUTBOX] correlationId=PED-B8B251B4 eventId=681617ac-1bda-450e-b73c-3105fc28321f PagoSolicitado sigue PENDIENTE (intento 1): java.net.SocketTimeoutException: Connect timed out
+     2026-12-06T19:37:14.697Z  WARN 1 --- [servicio-pedidos] [   scheduling-3] c.u.pedidos.messaging.OutboxDispatcher   : [OUTBOX] correlationId=PED-B8B251B4 eventId=681617ac-1bda-450e-b73c-3105fc28321f PagoSolicitado sigue PENDIENTE (intento 11): java.net.ConnectException: Connection refused (connect failed)
+     2026-12-06T19:37:17.723Z  WARN 1 --- [servicio-pedidos] [   scheduling-1] c.u.pedidos.messaging.OutboxDispatcher   : [OUTBOX] RabbitMQ disponible de nuevo: reanudando el despacho de eventos pendientes
+     2026-12-06T19:37:17.723Z  INFO 1 --- [servicio-pedidos] [   scheduling-1] c.u.pedidos.messaging.OutboxDispatcher   : [OUTBOX] correlationId=PED-B8B251B4 eventId=316b9b70-028c-4f08-9355-5f6dbb193b5e EnvioSolicitado PUBLICADO y confirmado (rk=envio.solicitado, intento 1)
+   Logs de servicio-pedidos-2 (filtro: RabbitMQ disponible|OUTBOX.*PED-B8B251B4):
+     2026-12-06T19:35:18.356Z  WARN 1 --- [servicio-pedidos] [   scheduling-1] c.u.pedidos.messaging.OutboxDispatcher   : [OUTBOX] RabbitMQ disponible de nuevo: reanudando el despacho de eventos pendientes
+     2026-12-06T19:37:08.667Z  WARN 1 --- [servicio-pedidos] [   scheduling-1] c.u.pedidos.messaging.OutboxDispatcher   : [OUTBOX] correlationId=PED-B8B251B4 eventId=681617ac-1bda-450e-b73c-3105fc28321f PagoSolicitado sigue PENDIENTE (intento 2): java.net.ConnectException: Connection refused (connect failed)
+     2026-12-06T19:37:15.724Z  WARN 1 --- [servicio-pedidos] [   scheduling-2] c.u.pedidos.messaging.OutboxDispatcher   : [OUTBOX] RabbitMQ disponible de nuevo: reanudando el despacho de eventos pendientes
+     2026-12-06T19:37:15.724Z  INFO 1 --- [servicio-pedidos] [   scheduling-2] c.u.pedidos.messaging.OutboxDispatcher   : [OUTBOX] correlationId=PED-B8B251B4 eventId=681617ac-1bda-450e-b73c-3105fc28321f PagoSolicitado PUBLICADO y confirmado (rk=pago.solicitado, intento 12)
+     2026-12-06T19:37:17.665Z  INFO 1 --- [servicio-pedidos] [aga-listener-17] com.upse.pedidos.saga.SagaOrquestador    : [OUTBOX] correlationId=PED-B8B251B4 eventId=316b9b70-028c-4f08-9355-5f6dbb193b5e EnvioSolicitado registrado como PENDIENTE (rk=envio.solicitado)
+
+==========================================================
+ P09 - Java -> Go mediante gRPC
+==========================================================
+   (datos de prueba: billeteras restablecidas a su saldo inicial)
+
+>> Contrato proto/logistica.proto (servicio expuesto por Go, inspeccionado con grpcurl via reflection)
+     grpc.health.v1.Health
+     grpc.reflection.v1.ServerReflection
+     grpc.reflection.v1alpha.ServerReflection
+     logistica.v1.LogisticaService
+     logistica.v1.LogisticaService is a service:
+     service LogisticaService {
+       rpc CotizarEnvio ( .logistica.v1.CotizarEnvioRequest ) returns ( .logistica.v1.CotizarEnvioResponse );
+     }
+
+>> Llamada directa con grpcurl (cliente de pruebas gRPC)
+     {
+       "cobertura": true,
+       "cotizacionId": "COT-015DE2FB",
+       "zona": "SIERRA",
+       "costoCentavos": "900",
+       "diasEstimados": 3,
+       "mensaje": "envio a QUITO (SIERRA) en 3 dia(s)"
+     }
+
+>> Operacion real desde Java: el checkout usa la cotizacion gRPC para calcular el total
+   {"numeroPedido":"PED-170A9BFC","estado":"PAGO_PENDIENTE","precioTotal":80.0,"costoEnvio":9.0,"cotizacionId":"COT-3BC73749","consultarEstado":"/api/pedidos/PED-170A9BFC/saga"}
+   [OK] Go devolvio costo de envio 9 (cotizacion COT-3BC73749)
+   [OK] Total = 2 x 35.5 + envio 9 = 80
+           id      | correlation_id | ciudad | cantidad | cobertura | costo_centavos
+     --------------+----------------+--------+----------+-----------+----------------
+      COT-3BC73749 | PED-170A9BFC   | QUITO  |        2 | t         |            900
+     (1 row)
+
+   Logs de servicio-pedidos-1 (filtro: gRPC.*PED-170A9BFC):
+     2026-12-06T19:37:20.032Z  INFO 1 --- [servicio-pedidos] [nio-8081-exec-5] c.u.pedidos.client.LogisticaGrpcClient   : [SAGA] correlationId=PED-170A9BFC gRPC Java->Go CotizarEnvio ciudad=Quito cantidad=2 -> cobertura=true costoCentavos=900 cotizacionId=COT-3BC73749 (5 ms)
+   Logs de servicio-pedidos-2 (filtro: gRPC.*PED-170A9BFC):
+   Logs de servicio-logistica (filtro: gRPC.*PED-170A9BFC):
+
+>> Respuesta de negocio negativa: ciudad sin cobertura (Galapagos)
+PS>TerminatingError(Invoke-WebRequest): "
+{
+  "error": "sin cobertura de envio para GALAPAGOS"
+}"
+   HTTP 422: sin cobertura de envio para GALAPAGOS
+   [OK] Pedido rechazado con 422; no se reservo stock
+
+==========================================================
+ P10 - Fallo del servicio Go (deadline / indisponibilidad)
+==========================================================
+   (datos de prueba: billeteras restablecidas a su saldo inicial)
+
+>> Caso A: Go congelado (docker pause) -> la llamada excede el deadline de 2 s
+PS>TerminatingError(Invoke-WebRequest): "
+{
+  "detalle": "No se creo el pedido ni se reservo stock; puede reintentar la solicitud.",
+  "error": "servicio-logistica no disponible (gRPC DEADLINE_EXCEEDED)"
+}"
+   HTTP 503 en 2.02 s: servicio-logistica no disponible (gRPC DEADLINE_EXCEEDED)
+   [OK] Deadline gRPC aplicado; error tratado como 503 (sin exito falso)
+
+>> Caso B: Go detenido (docker stop) -> UNAVAILABLE
+PS>TerminatingError(Invoke-WebRequest): "
+{
+  "detalle": "No se creo el pedido ni se reservo stock; puede reintentar la solicitud.",
+  "error": "servicio-logistica no disponible (gRPC DEADLINE_EXCEEDED)"
+}"
+   HTTP 503 en 2.02 s: servicio-logistica no disponible (gRPC DEADLINE_EXCEEDED)
+   [OK] Servicio no disponible tratado como 503
+
+>> Estado coherente: no se creo pedido ni se reservo stock
+   [OK] Pedidos en pedidos_db: 50 -> 50
+   [OK] Stock PROD-001 sin cambios (43)
+   Logs de servicio-pedidos-1 (filtro: gRPC.*FALLO):
+     2026-12-06T19:37:22.726Z  WARN 1 --- [servicio-pedidos] [nio-8081-exec-4] c.u.pedidos.client.LogisticaGrpcClient   : [SAGA] correlationId=PED-179F0D49 gRPC Java->Go CotizarEnvio FALLO status=DEADLINE_EXCEEDED (2002 ms): CallOptions deadline exceeded after 1.999942405s. Name resolution delay 0.000000000 seconds. [closed=[], open=[[remote_addr=servicio-logistica/172.30.0.8:50051]]]
+     2026-12-06T19:37:26.076Z  WARN 1 --- [servicio-pedidos] [nio-8081-exec-6] c.u.pedidos.client.LogisticaGrpcClient   : [SAGA] correlationId=PED-2E76E8B0 gRPC Java->Go CotizarEnvio FALLO status=DEADLINE_EXCEEDED (2003 ms): CallOptions deadline exceeded after 1.999947851s. Name resolution delay 0.000000000 seconds. [closed=[], open=[[buffered_nanos=2001549073, waiting_for_connection]]]
+   Logs de servicio-pedidos-2 (filtro: gRPC.*FALLO):
+
+>> Recuperacion: reiniciando servicio-logistica
+   intento 1 -> HTTP 202 PED-86E031EA
+   [OK] El checkout vuelve a funcionar tras reiniciar Go
+   [OK] Saga completada: PED-86E031EA -> COMPLETADO
+
+================ RESUMEN ================
+
+Prueba                      Resultado
+------                      ---------
+p01_flujo_exitoso           OK
+p02_consumidor_caido        OK
+p03_recuperacion_consumidor OK
+p04_entrega_duplicada       OK
+p05_error_transitorio       OK
+p06_mensaje_no_procesable   OK
+p07_saga_compensacion       OK
+p08_caida_broker_outbox     OK
+p09_grpc_java_go            OK
+p10_fallo_go                OK
+**********************
+Fin de transcripción de PowerShell
+Hora de finalización: 20261206143732
+**********************

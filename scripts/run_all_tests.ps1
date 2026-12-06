@@ -1,7 +1,7 @@
 Write-Host "==========================================================" -ForegroundColor Magenta
 Write-Host "     SUITE COMPLETA DE PRUEBAS EXPERIMENTALES (P01-P08)    " -ForegroundColor Magenta
 Write-Host "   ARQUITECTURA DE MICROSERVICIOS Y PERSISTENCIA DISTRIBUIDA" -ForegroundColor Magenta
-Write-Host "   Integrantes: Oscar Gonabay, Jean Stalin, Said Pinto     " -ForegroundColor Magenta
+Write-Host "   Integrantes: Oscar Gonabay, Jaen Estalin, Said Pinto     " -ForegroundColor Magenta
 Write-Host "==========================================================`n" -ForegroundColor Magenta
 
 $scripts = @(

@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "Microservicios Distribuidos - UPSE (Pinto, Gonabay, Stalin)",
-    "description": "Coleccion de pruebas para arquitectura distribuida con Eureka, Spring Cloud Gateway, OpenFeign y PostgreSQL Replicado (Master + 2 Replicas).",
+    "name": "Microservicios Distribuidos - UPSE (Pinto, Gonabay, Estalin)",
+    "description": "Coleccion de pruebas para arquitectura distribuida con Eureka, Spring Cloud Gateway, OpenFeign y PostgreSQL Replicado (Master + 2 Replicas). Incluye la Saga orientada a eventos: checkout, estado de la Saga, outbox, pagos (Python) y colas RabbitMQ. gRPC se prueba con grpcurl (ver README).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -15,6 +15,14 @@
     },
     {
       "key": "numero_pedido",
+      "value": ""
+    },
+    {
+      "key": "numeroPedido",
+      "value": "PED-XXXXXXXX"
+    },
+    {
+      "key": "eventId",
       "value": ""
     }
   ],
@@ -225,7 +233,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"cliente\": \"Jean Stalin\",\n  \"productoCodigo\": \"PROD-001\",\n  \"cantidad\": 9999\n}"
+              "raw": "{\n  \"cliente\": \"Jaen Estalin\",\n  \"productoCodigo\": \"PROD-001\",\n  \"cantidad\": 9999\n}"
             },
             "url": {
               "raw": "{{gateway_url}}/api/pedidos",
@@ -349,6 +357,461 @@
                 "pedidos",
                 "info",
                 "instance"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "04. Saga orientada a eventos (Java + Python + Go)",
+      "item": [
+        {
+          "name": "Checkout exitoso (P01)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/pedidos/checkout",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "pedidos",
+                "checkout"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cliente\": \"cliente-001\",\n  \"productoCodigo\": \"PROD-002\",\n  \"cantidad\": 1,\n  \"ciudadDestino\": \"Guayaquil\"\n}"
+            },
+            "description": "Inicia la Saga: REST Java->Python (billetera), gRPC Java->Go (cotizacion), reserva de stock y PagoSolicitado por outbox. Responde 202."
+          }
+        },
+        {
+          "name": "Checkout - pago rechazado, compensacion (P07-A)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/pedidos/checkout",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "pedidos",
+                "checkout"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cliente\": \"cliente-sin-saldo\",\n  \"productoCodigo\": \"PROD-003\",\n  \"cantidad\": 2,\n  \"ciudadDestino\": \"Guayaquil\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Checkout - envio fallido, reembolso (P07-B)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/pedidos/checkout",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "pedidos",
+                "checkout"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cliente\": \"cliente-002\",\n  \"productoCodigo\": \"PROD-003\",\n  \"cantidad\": 2,\n  \"ciudadDestino\": \"Loja\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Checkout - ciudad sin cobertura (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/pedidos/checkout",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "pedidos",
+                "checkout"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cliente\": \"cliente-001\",\n  \"productoCodigo\": \"PROD-002\",\n  \"cantidad\": 1,\n  \"ciudadDestino\": \"Galapagos\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Checkout - cliente sin billetera (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/pedidos/checkout",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "pedidos",
+                "checkout"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cliente\": \"cliente-inexistente\",\n  \"productoCodigo\": \"PROD-002\",\n  \"cantidad\": 1,\n  \"ciudadDestino\": \"Quito\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Estado de la Saga",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/pedidos/{{numeroPedido}}/saga",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "pedidos",
+                "{{numeroPedido}}",
+                "saga"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Outbox pendiente",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/pedidos/outbox?estado=PENDIENTE",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "pedidos",
+                "outbox"
+              ],
+              "query": [
+                {
+                  "key": "estado",
+                  "value": "PENDIENTE"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Reenviar evento del outbox (duplicado P04)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/pedidos/outbox/{{eventId}}/reenviar",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "pedidos",
+                "outbox",
+                "{{eventId}}",
+                "reenviar"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Reserva de stock de un pedido",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/productos/reservas/{{numeroPedido}}",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "productos",
+                "reservas",
+                "{{numeroPedido}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Pagos - billetera (REST usado por Java)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/pagos/billeteras/cliente-001",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "pagos",
+                "billeteras",
+                "cliente-001"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Pagos - listar billeteras",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/pagos/billeteras",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "pagos",
+                "billeteras"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Pagos - crear/recargar billetera",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/pagos/billeteras",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "pagos",
+                "billeteras"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cliente\": \"cliente-003\",\n  \"titular\": \"Cliente Nuevo\",\n  \"saldoCentavos\": 100000\n}"
+            }
+          }
+        },
+        {
+          "name": "Pagos - movimientos de billetera",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/pagos/billeteras/cliente-001/movimientos",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "pagos",
+                "billeteras",
+                "cliente-001",
+                "movimientos"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Pagos - pago de un pedido",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/pagos/pedidos/{{numeroPedido}}",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "pagos",
+                "pedidos",
+                "{{numeroPedido}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Pagos - mensajes procesados",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/pagos/mensajes-procesados?correlationId={{numeroPedido}}",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "pagos",
+                "mensajes-procesados"
+              ],
+              "query": [
+                {
+                  "key": "correlationId",
+                  "value": "{{numeroPedido}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Pagos - inyectar fallos transitorios (P05)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/pagos/admin/fallos",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "pagos",
+                "admin",
+                "fallos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"transitorios\": 2\n}"
+            }
+          }
+        },
+        {
+          "name": "RabbitMQ - estado de colas",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "ecommerce"
+                },
+                {
+                  "key": "password",
+                  "value": "ecommerce_pass"
+                }
+              ]
+            },
+            "header": [],
+            "url": {
+              "raw": "http://localhost:15672/api/queues",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "15672",
+              "path": [
+                "api",
+                "queues"
               ]
             }
           }
