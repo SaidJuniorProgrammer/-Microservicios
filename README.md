@@ -196,6 +196,7 @@ Participación: **Java** produce (outbox) y consume; **Python** consume y produc
 * La compensación “liberar stock” es una llamada síncrona (Feign) dentro del consumidor: si `servicio-productos` no responde, la transacción local se revierte y el evento se reintenta (máx. 3) antes de ir a la DLQ.
 * Solo Java usa outbox. Python y Go publican su respuesta después del commit; si caen entre el commit y la publicación, el mensaje original no fue confirmado (sin ACK) y se reentrega, y la idempotencia reenvía la respuesta guardada.
 * Los pagos son **simulados** (billeteras en `pagos_db`).
+* **Transporte:** dentro de la red privada de Docker Compose, AMQP va sin cifrar. El servicio Go admite `RABBITMQ_TLS=true` (AMQPS, puerto 5671) para un broker con TLS; en Java y Python equivale a habilitar SSL en el cliente. Las imágenes del servicio Python instalan solo wheels con hashes verificados (`servicio-pagos/requirements.txt`) y se ejecutan sin privilegios de root.
 
 ### REST vs. gRPC vs. mensajería: diferencias observadas
 

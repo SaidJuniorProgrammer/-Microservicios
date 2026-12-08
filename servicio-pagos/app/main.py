@@ -7,7 +7,7 @@ ACTIVA. El cobro en si es ASINCRONO (comando PagoSolicitado por RabbitMQ).
 """
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
@@ -24,15 +24,13 @@ async def lifespan(_: FastAPI):
     global pool
     db.ensure_database()
     pool = ConnectionPool(db.conninfo(), min_size=1, max_size=5, kwargs={"row_factory": dict_row, "autocommit": True})
-    yield
-    pool.close()
+    try:
+        yield
+    finally:
+        pool.close()
 
 
 app = FastAPI(title="servicio-pagos", version="1.0.0", lifespan=lifespan)
-
-
-def correlation(request: Request) -> str:
-    return request.headers.get("X-Correlation-Id", "-")
 
 
 @app.get("/health")
@@ -49,16 +47,18 @@ def listar_billeteras():
 
 
 @app.get("/api/pagos/billeteras/{cliente}")
-def obtener_billetera(cliente: str, request: Request):
+def obtener_billetera(cliente: str):
     with pool.connection() as conn:
         b = conn.execute(
             "SELECT cliente, titular, saldo_centavos AS \"saldoCentavos\", estado FROM billeteras WHERE cliente = %s",
             (cliente,),
         ).fetchone()
-    log.info("correlationId=%s REST GET billetera cliente=%s -> %s", correlation(request), cliente,
-             b["estado"] if b else "NO_EXISTE")
+    # No se registran en el log valores tomados de la solicitud HTTP (riesgo de inyeccion en logs):
+    # solo datos leidos de la base. La traza con correlationId la registra servicio-pedidos.
     if b is None:
+        log.info("REST GET billetera -> NO_EXISTE (404)")
         raise HTTPException(404, detail=f"el cliente {cliente} no tiene billetera registrada")
+    log.info("REST GET billetera cliente=%s -> %s", b["cliente"], b["estado"])
     b["activa"] = b["estado"] == "ACTIVA"
     return b
 

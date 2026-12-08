@@ -11,12 +11,15 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"log"
 	"net"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
+
+	amqp "github.com/rabbitmq/amqp091-go"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
@@ -31,6 +34,28 @@ func env(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// rabbitURI arma la URI del broker. Con RABBITMQ_TLS=true se usa AMQPS (TLS); por defecto
+// AMQP sin cifrar, valido solo dentro de la red privada de Docker Compose (ver README).
+func rabbitURI() string {
+	tls := strings.EqualFold(env("RABBITMQ_TLS", "false"), "true")
+	defPort, scheme := "5672", "amqp"
+	if tls {
+		defPort, scheme = "5671", "amqps"
+	}
+	port, err := strconv.Atoi(env("RABBITMQ_PORT", defPort))
+	if err != nil {
+		log.Fatalf("RABBITMQ_PORT invalido: %v", err)
+	}
+	return amqp.URI{
+		Scheme:   scheme,
+		Host:     env("RABBITMQ_HOST", "localhost"),
+		Port:     port,
+		Username: env("RABBITMQ_USER", "guest"),
+		Password: env("RABBITMQ_PASSWORD", "guest"),
+		Vhost:    "/",
+	}.String()
 }
 
 func main() {
@@ -73,10 +98,7 @@ func main() {
 	}()
 
 	// Consumidor RabbitMQ (con reconexion automatica)
-	amqpURL := fmt.Sprintf("amqp://%s:%s@%s:%s/",
-		env("RABBITMQ_USER", "guest"), env("RABBITMQ_PASSWORD", "guest"),
-		env("RABBITMQ_HOST", "localhost"), env("RABBITMQ_PORT", "5672"))
-	go runConsumer(ctx, amqpURL, db)
+	go runConsumer(ctx, rabbitURI(), db)
 
 	<-ctx.Done()
 	log.Printf("apagando servicio-logistica...")
