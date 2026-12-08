@@ -47,6 +47,12 @@ spring:
           uri: lb://servicio-productos
           predicates:
             - Path=/api/productos/**
+        # Servicio B (Python/FastAPI): no se registra en Eureka; se localiza por el
+        # nombre de servicio de Docker Compose (sin IPs fijas).
+        - id: servicio-pagos-route
+          uri: ${PAGOS_URL:http://servicio-pagos:8000}
+          predicates:
+            - Path=/api/pagos/**
 
 eureka:
   instance:

@@ -10,6 +10,8 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-E
     CREATE USER "$REPL_USER" WITH REPLICATION ENCRYPTED PASSWORD '$REPL_PASSWORD';
     CREATE DATABASE pedidos_db;
     CREATE DATABASE productos_db;
+    CREATE DATABASE pagos_db;
+    CREATE DATABASE logistica_db;
     GRANT ALL PRIVILEGES ON DATABASE pedidos_db TO postgres;
     GRANT ALL PRIVILEGES ON DATABASE productos_db TO postgres;
 EOSQL

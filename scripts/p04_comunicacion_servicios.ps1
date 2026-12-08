@@ -31,7 +31,7 @@ Write-Host "   Stock Actual : $($prodFinal.stock) (Deseado: $($prodInicial.stock
 
 Write-Host "`n4. Probando manejo de errores: Solicitando stock superior al disponible..." -ForegroundColor Yellow
 $bodyExceso = @{
-    cliente = "Jean Stalin"
+    cliente = "Jaen Estalin"
     productoCodigo = "PROD-001"
     cantidad = 9999
 } | ConvertTo-Json

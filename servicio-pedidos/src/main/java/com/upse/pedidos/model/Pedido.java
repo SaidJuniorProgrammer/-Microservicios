@@ -41,6 +41,19 @@ public class Pedido {
 
     private String instanciaProcesamiento;
 
+    // ---------- Datos de la Saga (checkout distribuido) ----------
+    private String ciudadDestino;
+    private BigDecimal costoEnvio;
+    /** Cotizacion devuelta por servicio-logistica (gRPC). */
+    private String cotizacionId;
+    /** Pago registrado por servicio-pagos (evento PagoAprobado / PagoRechazado). */
+    private String pagoId;
+    /** Guia de despacho registrada por servicio-logistica (evento EnvioProgramado). */
+    private String numeroGuia;
+    @Column(length = 500)
+    private String motivo;
+    private LocalDateTime fechaActualizacion;
+
     public Pedido() {}
 
     public Long getId() { return id; }
@@ -75,4 +88,25 @@ public class Pedido {
 
     public String getInstanciaProcesamiento() { return instanciaProcesamiento; }
     public void setInstanciaProcesamiento(String instanciaProcesamiento) { this.instanciaProcesamiento = instanciaProcesamiento; }
+
+    public String getCiudadDestino() { return ciudadDestino; }
+    public void setCiudadDestino(String ciudadDestino) { this.ciudadDestino = ciudadDestino; }
+
+    public BigDecimal getCostoEnvio() { return costoEnvio; }
+    public void setCostoEnvio(BigDecimal costoEnvio) { this.costoEnvio = costoEnvio; }
+
+    public String getCotizacionId() { return cotizacionId; }
+    public void setCotizacionId(String cotizacionId) { this.cotizacionId = cotizacionId; }
+
+    public String getPagoId() { return pagoId; }
+    public void setPagoId(String pagoId) { this.pagoId = pagoId; }
+
+    public String getNumeroGuia() { return numeroGuia; }
+    public void setNumeroGuia(String numeroGuia) { this.numeroGuia = numeroGuia; }
+
+    public String getMotivo() { return motivo; }
+    public void setMotivo(String motivo) { this.motivo = motivo; }
+
+    public LocalDateTime getFechaActualizacion() { return fechaActualizacion; }
+    public void setFechaActualizacion(LocalDateTime fechaActualizacion) { this.fechaActualizacion = fechaActualizacion; }
 }

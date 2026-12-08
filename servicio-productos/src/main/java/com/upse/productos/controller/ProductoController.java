@@ -80,6 +80,38 @@ public class ProductoController {
         }
     }
 
+    // ---------- Reservas de inventario (Saga de pedidos) ----------
+
+    @PostMapping("/{codigo}/reservas")
+    public ResponseEntity<?> reservar(@PathVariable String codigo, @RequestParam int cantidad,
+                                      @RequestParam String numeroPedido) {
+        try {
+            return ResponseEntity.status(HttpStatus.CREATED).headers(createInstanceHeaders())
+                    .body(service.reservarStock(codigo, cantidad, numeroPedido));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", e.getMessage()));
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    @PostMapping("/reservas/{numeroPedido}/liberar")
+    public ResponseEntity<?> liberar(@PathVariable String numeroPedido,
+                                     @RequestParam(defaultValue = "compensacion") String motivo) {
+        try {
+            return ResponseEntity.ok().headers(createInstanceHeaders()).body(service.liberarReserva(numeroPedido, motivo));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    @GetMapping("/reservas/{numeroPedido}")
+    public ResponseEntity<?> obtenerReserva(@PathVariable String numeroPedido) {
+        return service.obtenerReserva(numeroPedido)
+                .<ResponseEntity<?>>map(r -> ResponseEntity.ok().body(r))
+                .orElse(ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "sin reserva para " + numeroPedido)));
+    }
+
     @GetMapping("/info/instance")
     public ResponseEntity<Map<String, Object>> infoInstancia() {
         Map<String, Object> info = new HashMap<>();

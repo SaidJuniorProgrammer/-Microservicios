@@ -9,13 +9,35 @@ spring:
     loadbalancer:
       cache:
         ttl: 2s
+  # Hilos del planificador: chequeo de replicas + despachador del outbox
+  task:
+    scheduling:
+      pool:
+        size: 3
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    connection-timeout: 2s
+    # Publicaciones confirmadas por el broker + devolucion de mensajes no enrutables
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+    listener:
+      simple:
+        acknowledge-mode: manual
+        prefetch: 1
+        default-requeue-rejected: false
+        missing-queues-fatal: false
   jpa:
     # Sin Open-Session-In-View: cada transaccion obtiene su propia conexion, de modo que el
     # router elige nodo por transaccion y un reintento de lectura usa una conexion nueva.
     open-in-view: false
     hibernate:
       ddl-auto: update
-    show-sql: true
+    show-sql: false
     properties:
       hibernate:
         format_sql: true
@@ -48,3 +70,21 @@ management:
     web:
       exposure:
         include: health,info
+
+# ---------- Integraciones de la Saga ----------
+pagos:
+  # Servicio B (Python/FastAPI), localizado por nombre de servicio de Docker Compose
+  url: ${PAGOS_URL:http://servicio-pagos:8000}
+  connect-timeout-ms: 1000
+  read-timeout-ms: 2000
+
+logistica:
+  grpc:
+    # Servicio C (Go), localizado por nombre de servicio de Docker Compose
+    host: ${LOGISTICA_GRPC_HOST:servicio-logistica}
+    port: ${LOGISTICA_GRPC_PORT:50051}
+    deadline-ms: ${LOGISTICA_GRPC_DEADLINE_MS:2000}
+
+outbox:
+  intervalo-ms: 1000
+  lote: 20

@@ -6,7 +6,7 @@
 **Integrantes:**
 * **Said Pinto**
 * **Oscar Gonabay**
-* **Jean Stalin**
+* **Jaen Estalin**
 
 ---
 
@@ -92,7 +92,7 @@ En los escenarios de fallo (P03 y P06) el tráfico se envía de forma **continua
 
   [instancia-1] [PEDIDO] Procesando creacion de pedido: cliente=Oscar Gonabay, producto=PROD-001, cantidad=2
   [instancia-1] [PEDIDO] Pedido guardado exitosamente con ID 1 en nodo PRIMARY
-  [instancia-2] [PEDIDO] Procesando creacion de pedido: cliente=Jean Stalin, producto=PROD-001, cantidad=9999
+  [instancia-2] [PEDIDO] Procesando creacion de pedido: cliente=Jaen Estalin, producto=PROD-001, cantidad=9999
   [instancia-1] [PEDIDO] Procesando creacion de pedido: cliente=Said Pinto, producto=PROD-999, cantidad=1
   ```
 * **Análisis:**

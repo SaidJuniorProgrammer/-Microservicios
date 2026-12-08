@@ -1,0 +1,38 @@
+// Contrato gRPC del servicio de logistica (Servicio C - Go).
+// Servidor: servicio-logistica (Go). Cliente: servicio-pedidos (Java / Spring Boot).
+//
+// Finalidad: cotizar el envio de un pedido ANTES de reservar inventario. Es una
+// consulta sincrona (el cliente HTTP necesita saber en el momento si hay cobertura
+// y cuanto cuesta el envio para calcular el total del pedido). No publica eventos.
+syntax = "proto3";
+
+package logistica.v1;
+
+option go_package = "servicio-logistica/gen/logisticav1;logisticav1";
+option java_package = "com.upse.logistica.grpc";
+option java_multiple_files = true;
+option java_outer_classname = "LogisticaProto";
+
+service LogisticaService {
+  // Operacion unary: valida la cobertura de la ciudad destino y calcula el costo.
+  rpc CotizarEnvio (CotizarEnvioRequest) returns (CotizarEnvioResponse);
+}
+
+message CotizarEnvioRequest {
+  // Identificador del proceso (numero de pedido) para trazabilidad en logs.
+  string correlation_id = 1;
+  string ciudad_destino = 2;
+  int32 cantidad = 3;
+}
+
+message CotizarEnvioResponse {
+  // true si existe cobertura de envio hacia la ciudad destino.
+  bool cobertura = 1;
+  // Identificador persistido de la cotizacion en logistica_db.
+  string cotizacion_id = 2;
+  string zona = 3;
+  // Costo en centavos de dolar (entero, evita errores de redondeo en dinero).
+  int64 costo_centavos = 4;
+  int32 dias_estimados = 5;
+  string mensaje = 6;
+}
