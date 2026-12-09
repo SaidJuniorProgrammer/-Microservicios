@@ -299,8 +299,7 @@ evidencias/ejecucion_p01_p10_saga.txt      salida real de la suite
 
 ## 9. Video demostrativo
 
-* **Enlace de YouTube:** _(completar)_
-* **Duración:** _(completar, 5 a 8 minutos)_
+* **Enlace del video:** <https://1drv.ms/v/c/b4a4ebd0e9c3a318/IQDGi0FF5wY5TaQKQ1-BwZUoAWRLpPEAmQ_MiJrfvmgMTXA?e=VD1Wdu>
 * Guion de la demostración: [GUION_VIDEO_SAGA.md](GUION_VIDEO_SAGA.md)
 
 ---
